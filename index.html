@@ -364,6 +364,33 @@
         // 教科軸、学年軸の仕分け用グローバルバッファ
         let SUBJECT_MAP = {}; // 教科ID -> { label: 教科名, grades: { 学年ID -> { label: 学年名, categories: {...} } } }
 
+        // スプレッドシートに書いてある画像の名前と、images/ に実際にあるファイルの対応。
+        // 名前がちがうと記号が表示されず、ガイドなしでは何を打つのか分からなくなる。
+        const IMAGE_ALIASES = {
+            'yakuba.svg': 'chousonnyakuba.svg',
+            'shouchuugakkou.svg': 'shougakkou.svg',
+            'koutougakkou.svg': 'koukou.svg',
+            'byouin.svg': 'byouin.png',
+            'koujou.svg': 'koujou.png',
+            'kouyoujurin.svg': 'kouyoujurin.png',
+            'shinyoujurin.svg': 'shinyoujurin.png'
+        };
+        function fixImageNames(sheetData) {
+            for (const gId in sheetData) {
+                const subjects = sheetData[gId].subjects || {};
+                for (const sId in subjects) {
+                    const categories = subjects[sId].categories || {};
+                    for (const cId in categories) {
+                        for (const word of categories[cId].words || []) {
+                            if (typeof word.display !== 'string') continue;
+                            word.display = word.display.replace(/images\/([\w-]+\.\w+)/g,
+                                (path, file) => `images/${IMAGE_ALIASES[file] || file}`);
+                        }
+                    }
+                }
+            }
+        }
+
         // スプレッドシートからデータを取得する関数
         async function fetchSpreadsheetData() {
             if (!GAS_URL || GAS_URL.includes("ここにコピーした")) {
@@ -373,6 +400,7 @@
             try {
                 const response = await fetch(GAS_URL);
                 const sheetData = await response.json();
+                fixImageNames(sheetData);
 
                 // スプレッドシートのデータをMASTER_DATAにマージ
                 // 学年ごと丸ごと差し替えると、アプリに埋め込んである単元が消えてしまうので、
@@ -472,8 +500,24 @@
             'じゃ':['zya','ja'],'じゅ':['zyu','ju'],'じょ':['zyo','jo'],
             'びゃ':['bya'],'びゅ':['byu'],'びょ':['byo'],
             'ぴゃ':['pya'],'ぴゅ':['pyu'],'ぴょ':['pyo'],
-            'ー':['-']
+            'ー':['-'],
+            'ふぁ':['fa'],'ふぃ':['fi'],'ふぇ':['fe'],'ふぉ':['fo'],
+            'てぃ':['thi'],'でぃ':['dhi'],'でゅ':['dhu'],
+            'しぇ':['sye','she'],'じぇ':['zye','je'],'ちぇ':['tye','che'],
+            'うぃ':['wi'],'うぇ':['we'],'ゔ':['vu'],
+            'ぁ':['xa','la'],'ぃ':['xi','li'],'ぅ':['xu','lu'],'ぇ':['xe','le'],'ぉ':['xo','lo'],
+            'ゃ':['xya','lya'],'ゅ':['xyu','lyu'],'ょ':['xyo','lyo']
         };
+        // ガイドなしでは、どのつづりで打つか画面から分からない。よく使われる別のつづりも受けつける。
+        // （ガイドに出るのは先頭のつづりなので、かならず後ろに足す）
+        const ROMAJI_VARIANTS = {
+            'じゃ':['jya'],'じゅ':['jyu'],'じょ':['jyo'],
+            'ちゃ':['cya'],'ちゅ':['cyu'],'ちょ':['cyo'],
+            'ぢゃ':['dya'],'ぢゅ':['dyu'],'ぢょ':['dyo']
+        };
+        for (const kana in ROMAJI_VARIANTS) {
+            ROMAJI_MAP[kana] = [...(ROMAJI_MAP[kana] || []), ...ROMAJI_VARIANTS[kana]];
+        }
 
         function getValidRomajis(kana) {
             if (!kana || kana.length === 0) return [""];
