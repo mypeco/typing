@@ -559,6 +559,8 @@
 
         async function renderProfileSelect(isCreating = false, editingUser = null) {
             const users = await db.users.toArray();
+            // ひとりしか いなければ、むかしの きろくは その人のもの
+            if (users.length === 1) giveLegacyRecords(users[0].id);
             let newName = editingUser ? editingUser.name : '';
             let newIcon = editingUser ? editingUser.icon : ICON_OPTIONS[0];
             let newColor = editingUser ? editingUser.color : USER_COLOR_OPTIONS[0];
@@ -589,6 +591,7 @@
                     `;
                     document.getElementById('profile-name-input').addEventListener('input', e => { newName = e.target.value; });
                 } else {
+                    const legacy = users.length >= 2 ? loadLegacyRecords() : null;
                     app.innerHTML = `
                         <div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2rem;background:linear-gradient(135deg,#0f0c29,#1a1a4e,#24243e);">
                             <div style="font-size:2.5rem;margin-bottom:0.5rem;">🏰</div>
@@ -609,6 +612,15 @@
                                     </div>
                                 `).join('')}
                             </div>
+                            ${legacy ? `
+                            <div id="legacy-panel" style="width:100%;max-width:360px;padding:1rem;margin-bottom:1.25rem;border-radius:1rem;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.2);color:white;">
+                                <div style="font-size:1rem;font-weight:900;margin-bottom:0.25rem;">いままでの きろくは だれの？</div>
+                                <div style="font-size:0.85rem;line-height:1.6;color:#cbd5e1;margin-bottom:0.75rem;">みんなで いっしょに なっていた きろく（${legacy.points.toLocaleString()}pt）を、ひとりに わたせます。おうちの人と えらんでね。</div>
+                                <div style="display:flex;flex-direction:column;gap:0.5rem;">
+                                    ${users.map(u => `<button onclick="chooseLegacyOwner(${u.id})" style="min-height:48px;padding:0.5rem 1rem;border-radius:0.75rem;border:1px solid rgba(255,255,255,0.3);background:rgba(255,255,255,0.1);color:white;font-weight:700;font-size:1rem;cursor:pointer;">${u.icon} ${u.name}</button>`).join('')}
+                                    <button onclick="chooseLegacyOwner(null)" style="min-height:48px;padding:0.5rem 1rem;border-radius:0.75rem;border:none;background:transparent;color:#cbd5e1;font-weight:700;font-size:0.9rem;cursor:pointer;">だれにも わたさない（みんな 0から）</button>
+                                </div>
+                            </div>` : ''}
                             <button onclick="renderProfileSelect(true)" style="width:100%;max-width:360px;padding:0.875rem;border-radius:999px;font-weight:700;border:2px dashed rgba(167,139,250,0.4);background:transparent;color:#a78bfa;cursor:pointer;font-size:0.95rem;">✨ あたらしくつくる</button>
                         </div>
                     `;
@@ -674,9 +686,18 @@
                 render();
             };
 
+            window.chooseLegacyOwner = async (userId) => {
+                const u = users.find(x => x.id === userId);
+                if (!confirm(u ? `いままでの きろくを ${u.name} に わたしますか？` : 'いままでの きろくを だれにも わたしませんか？')) return;
+                if (u) giveLegacyRecords(u.id);
+                else localStorage.setItem(LEGACY_DONE_KEY, 'none');
+                await renderProfileSelect(false);
+            };
+
             window.deleteUser = async (userId, userName) => {
-                if (!confirm(`${userName} のデータをけしますか？`)) return;
+                if (!confirm(`${userName} をけしますか？\nポイントなどの きろくも きえます。`)) return;
                 await db.users.delete(userId);
+                deleteUserRecords(userId);
                 await renderProfileSelect(false);
             };
 
@@ -703,16 +724,50 @@
             activeTargetId: null     // 選択された学年ID、または教科ID
         };
 
-        function loadTotalPoints() { return parseInt(localStorage.getItem('taikun_total_points') || '0'); }
-        function saveTotalPoints(points) { localStorage.setItem('taikun_total_points', points); }
+        // --- きろくの保存（プロフィールごと） ---
+        // キーの うしろに プロフィールの id をつけて、人ごとに わけて保存する。
+        // id のつかない むかしのキーは、全員ぶんが まざっていたころの きろく。
+        const POINTS_KEY = 'taikun_total_points';
+        const CLEARS_KEY = 'taikun_clear_records';
+        const LEGACY_DONE_KEY = 'taikun_legacy_done';   // むかしの きろくの ひきつぎが おわったしるし
+        const userKey = (base, userId) => `${base}_user_${userId}`;
 
-        function loadClearRecords() { return JSON.parse(localStorage.getItem('taikun_clear_records') || '{}'); }
-        function saveClearRecord(levelId, gameLevel) {
-            const records = loadClearRecords();
+        function loadTotalPoints(userId = currentUser.id) {
+            return parseInt(localStorage.getItem(userKey(POINTS_KEY, userId)) || '0');
+        }
+        function saveTotalPoints(points, userId = currentUser.id) {
+            localStorage.setItem(userKey(POINTS_KEY, userId), points);
+        }
+
+        function loadClearRecords(userId = currentUser.id) {
+            return JSON.parse(localStorage.getItem(userKey(CLEARS_KEY, userId)) || '{}');
+        }
+        function saveClearRecord(levelId, gameLevel, userId = currentUser.id) {
+            const records = loadClearRecords(userId);
             if (!records[levelId] || records[levelId] < gameLevel) {
                 records[levelId] = gameLevel;
-                localStorage.setItem('taikun_clear_records', JSON.stringify(records));
+                localStorage.setItem(userKey(CLEARS_KEY, userId), JSON.stringify(records));
             }
+        }
+        function deleteUserRecords(userId) {
+            localStorage.removeItem(userKey(POINTS_KEY, userId));
+            localStorage.removeItem(userKey(CLEARS_KEY, userId));
+        }
+
+        // まだ だれにも わたしていない むかしの きろく。なければ null
+        function loadLegacyRecords() {
+            if (localStorage.getItem(LEGACY_DONE_KEY)) return null;
+            const points = parseInt(localStorage.getItem(POINTS_KEY) || '0');
+            const clears = JSON.parse(localStorage.getItem(CLEARS_KEY) || '{}');
+            return points > 0 || Object.keys(clears).length > 0 ? { points, clears } : null;
+        }
+        // むかしの きろくを ひとりに わたす。もとのキーは、まちがえたときのために 消さない
+        function giveLegacyRecords(userId) {
+            const legacy = loadLegacyRecords();
+            if (!legacy) return;
+            localStorage.setItem(LEGACY_DONE_KEY, String(userId));
+            saveTotalPoints(loadTotalPoints(userId) + legacy.points, userId);
+            for (const levelId in legacy.clears) saveClearRecord(levelId, legacy.clears[levelId], userId);
         }
 
         const app = document.getElementById('app');
