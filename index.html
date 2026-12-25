@@ -184,10 +184,10 @@
                         label: "言葉のきほん",
                         categories: {
                             "2a": { label: "2文字（あ）", color: "bg-orange-400", study: false, words: ["あか","あお","あめ","あり","あし","あな","あさ","あと","あい","あま"] },
-                            "2i": { label: "2文字（い）", color: "bg-orange-400", study: false, words: ["いえ","いか","いし","いぬ","いま","いけ","いmo","いろ","いと","いわ"] },
-                            "2u": { label: "2文字（う）", color: "bg-orange-400", study: false, words: ["うmi","うし","うた","うま","うそ","うde","うに","うめ","うra","うえ"] },
-                            "2e": { label: "2文字（え）", color: "bg-orange-400", study: false, words: ["えき","えda","えri","えん","えto","えbi","えdo","えら","える","えい"] },
-                            "2o": { label: "2文字（お）", color: "bg-orange-400", study: false, words: ["おに","おか","おto","おya","おsu","おり","おき","おmo","おji","おba"] },
+                            "2i": { label: "2文字（い）", color: "bg-orange-400", study: false, words: ["いえ","いか","いし","いぬ","いま","いけ","いも","いろ","いと","いわ"] },
+                            "2u": { label: "2文字（う）", color: "bg-orange-400", study: false, words: ["うみ","うし","うた","うま","うそ","うで","うに","うめ","うら","うえ"] },
+                            "2e": { label: "2文字（え）", color: "bg-orange-400", study: false, words: ["えき","えだ","えり","えん","えと","えび","えど","えら","える","えい"] },
+                            "2o": { label: "2文字（お）", color: "bg-orange-400", study: false, words: ["おに","おか","おと","おや","おす","おり","おき","おも","おじ","おば"] },
                             "school": { label: "がっこう", color: "bg-teal-500", study: false, words: ["おはよう","ありがとう","ごめんなさい","てつだって","かして","いっしょに","わからない","さようなら","やめて","またね"] }
                         }
                     }
@@ -364,6 +364,29 @@
         // 教科軸、学年軸の仕分け用グローバルバッファ
         let SUBJECT_MAP = {}; // 教科ID -> { label: 教科名, grades: { 学年ID -> { label: 学年名, categories: {...} } } }
 
+        // 打てる言葉か。よみが空・漢字のままだと、なにを打っても たおせず かならず負けてしまう
+        function isTypable(word) {
+            const yomi = typeof word === 'string' ? word : (word && word.ruby);
+            return !!yomi && getValidRomajis(yomi).some(r => /^[a-z-]+$/.test(r));
+        }
+        // 打てない言葉を外す。のこりが0の単元・教科・学年は メニューに出さない。
+        // スプレッドシートに ひらがなの「よみ」を入れれば、また出てくる
+        function keepTypable(sheetData) {
+            for (const gId in sheetData) {
+                const subjects = sheetData[gId].subjects || {};
+                for (const sId in subjects) {
+                    const categories = subjects[sId].categories || {};
+                    for (const cId in categories) {
+                        categories[cId].words = (categories[cId].words || []).filter(isTypable);
+                        if (categories[cId].words.length === 0) delete categories[cId];
+                    }
+                    if (Object.keys(categories).length === 0) delete subjects[sId];
+                }
+                if (Object.keys(subjects).length === 0) delete sheetData[gId];
+            }
+            return sheetData;
+        }
+
         // スプレッドシートからデータを取得する関数
         async function fetchSpreadsheetData() {
             if (!GAS_URL || GAS_URL.includes("ここにコピーした")) {
@@ -372,7 +395,7 @@
             }
             try {
                 const response = await fetch(GAS_URL);
-                const sheetData = await response.json();
+                const sheetData = keepTypable(await response.json());
 
                 // スプレッドシートのデータをMASTER_DATAにマージ
                 // 学年ごと丸ごと差し替えると、アプリに埋め込んである単元が消えてしまうので、
@@ -622,6 +645,7 @@
                                 </div>
                             </div>` : ''}
                             <button onclick="renderProfileSelect(true)" style="width:100%;max-width:360px;padding:0.875rem;border-radius:999px;font-weight:700;border:2px dashed rgba(167,139,250,0.4);background:transparent;color:#a78bfa;cursor:pointer;font-size:0.95rem;">✨ あたらしくつくる</button>
+                            <button onclick="renderMove()" style="min-height:48px;margin-top:0.75rem;padding:0.5rem 1rem;border:none;background:transparent;color:#cbd5e1;font-weight:700;font-size:0.85rem;cursor:pointer;">📦 きろくの引っこし（おうちの人へ）</button>
                         </div>
                     `;
                 }
@@ -727,10 +751,24 @@
         // --- きろくの保存（プロフィールごと） ---
         // キーの うしろに プロフィールの id をつけて、人ごとに わけて保存する。
         // id のつかない むかしのキーは、全員ぶんが まざっていたころの きろく。
-        const POINTS_KEY = 'taikun_total_points';
-        const CLEARS_KEY = 'taikun_clear_records';
-        const LEGACY_DONE_KEY = 'taikun_legacy_done';   // むかしの きろくの ひきつぎが おわったしるし
+        const POINTS_KEY = 'typing_total_points';
+        const CLEARS_KEY = 'typing_clear_records';
+        const LEGACY_DONE_KEY = 'typing_legacy_done';   // むかしの きろくの ひきつぎが おわったしるし
+        const KEYS_MOVED_KEY = 'typing_keys_moved';     // 前の名前のキーから うつしおわったしるし
         const userKey = (base, userId) => `${base}_user_${userId}`;
+
+        // キーの名前を かえたので、前の名前の きろくを 1回だけ うつす。前のキーは 消さない。
+        // （同じ場所を ほかのアプリも つかうので、このアプリの形に ぴったり合うものだけ）
+        (function moveOldKeys() {
+            if (localStorage.getItem(KEYS_MOVED_KEY)) return;
+            for (const key of Object.keys(localStorage)) {
+                const m = key.match(/^t[a-z]{5}_((?:total_points|clear_records)(?:_user_\d+)?|legacy_done)$/);
+                if (!m || key.startsWith('typing_')) continue;
+                const newKey = 'typing_' + m[1];
+                if (localStorage.getItem(newKey) === null) localStorage.setItem(newKey, localStorage.getItem(key));
+            }
+            localStorage.setItem(KEYS_MOVED_KEY, '1');
+        })();
 
         function loadTotalPoints(userId = currentUser.id) {
             return parseInt(localStorage.getItem(userKey(POINTS_KEY, userId)) || '0');
@@ -769,6 +807,142 @@
             saveTotalPoints(loadTotalPoints(userId) + legacy.points, userId);
             for (const levelId in legacy.clears) saveClearRecord(levelId, legacy.clears[levelId], userId);
         }
+
+        // --- きろくの 引っこし（書き出し・読みこみ） ---
+        // きろくは「端末とURL」ごとに のこるので、URLが かわるときに 手で うつす。
+        // 名前が入るので、URLには のせない。ファイルか コピーで わたす。
+        const MOVE_APP = 'typing-defense';
+
+        async function exportRecords() {
+            const users = await db.users.toArray();
+            const list = [];
+            for (const u of users) {
+                if (!u.profileId) { u.profileId = crypto.randomUUID(); await db.users.put(u); }
+                list.push({ profileId: u.profileId, name: u.name, icon: u.icon, color: u.color?.label,
+                            points: loadTotalPoints(u.id), clears: loadClearRecords(u.id) });
+            }
+            return JSON.stringify({ app: MOVE_APP, version: 1, users: list, legacy: loadLegacyRecords() });
+        }
+
+        function cleanClears(clears) {
+            const out = {};
+            for (const id in (clears || {})) {
+                if (/^\w+$/.test(id) && [1, 2, 3].includes(clears[id])) out[id] = clears[id];
+            }
+            return out;
+        }
+        const cleanPoints = (p) => Number.isSafeInteger(p) && p > 0 ? p : 0;
+
+        // 読みこむ前に 形を たしかめる。ちがうものなら null
+        function parseRecords(text) {
+            let data;
+            try { data = JSON.parse(text); } catch (e) { return null; }
+            if (!data || data.app !== MOVE_APP || data.version !== 1 || !Array.isArray(data.users)) return null;
+            const users = [];
+            for (const u of data.users) {
+                const name = String(u?.name || '').replace(/[<>&"'`\\]/g, '').trim().slice(0, 30);
+                if (!name || !/^[\w-]{8,64}$/.test(u.profileId || '')) return null;
+                users.push({
+                    profileId: u.profileId, name,
+                    icon: ICON_OPTIONS.includes(u.icon) ? u.icon : ICON_OPTIONS[0],
+                    color: USER_COLOR_OPTIONS.find(c => c.label === u.color) || USER_COLOR_OPTIONS[0],
+                    points: cleanPoints(u.points), clears: cleanClears(u.clears)
+                });
+            }
+            const legacy = data.legacy ? { points: cleanPoints(data.legacy.points), clears: cleanClears(data.legacy.clears) } : null;
+            return users.length || legacy ? { users, legacy } : null;
+        }
+
+        // 同じ人が もう いたら さわらない（2回 読みこんでも、つかったポイントが もどらないように）
+        async function importRecords(data) {
+            const here = new Set((await db.users.toArray()).map(u => u.profileId));
+            const added = [], skipped = [];
+            for (const { points, clears, ...profile } of data.users) {
+                if (here.has(profile.profileId)) { skipped.push(profile.name); continue; }
+                const id = await db.users.add(profile);
+                saveTotalPoints(points, id);
+                localStorage.setItem(userKey(CLEARS_KEY, id), JSON.stringify(clears));
+                here.add(profile.profileId);
+                added.push(profile.name);
+            }
+            const legacyFree = localStorage.getItem(LEGACY_DONE_KEY) === null && localStorage.getItem(POINTS_KEY) === null
+                && localStorage.getItem(CLEARS_KEY) === null;
+            if (data.legacy && legacyFree) {
+                localStorage.setItem(POINTS_KEY, data.legacy.points);
+                localStorage.setItem(CLEARS_KEY, JSON.stringify(data.legacy.clears));
+            }
+            return { added, skipped };
+        }
+
+        async function renderMove() {
+            const users = await db.users.toArray();
+            const card = 'width:100%;max-width:420px;padding:1.25rem;margin-bottom:1rem;border-radius:1rem;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.2);';
+            const btn = 'width:100%;min-height:48px;padding:0.6rem 1rem;margin-top:0.6rem;border-radius:0.75rem;border:none;background:#7c3aed;color:white;font-weight:900;font-size:1rem;cursor:pointer;';
+            const sub = 'width:100%;min-height:48px;padding:0.6rem 1rem;margin-top:0.6rem;border-radius:0.75rem;border:1px solid rgba(255,255,255,0.35);background:transparent;color:white;font-weight:700;font-size:1rem;cursor:pointer;';
+            const text = 'font-size:0.9rem;line-height:1.7;color:#cbd5e1;';
+            app.innerHTML = `
+                <div style="height:100vh;overflow-y:auto;background:linear-gradient(135deg,#0f0c29,#1a1a4e,#24243e);color:white;">
+                    <div style="min-height:100%;display:flex;flex-direction:column;align-items:center;padding:1.5rem;">
+                        <h1 style="font-size:1.4rem;font-weight:900;margin-bottom:0.25rem;">📦 きろくの引っこし</h1>
+                        <p style="${text}margin-bottom:1rem;">おうちの人といっしょにやってね</p>
+                        ${users.length ? `
+                        <div style="${card}">
+                            <h2 style="font-size:1.1rem;font-weight:900;">① 前のページで：書き出す</h2>
+                            <p style="${text}">${users.map(u => `${u.icon} ${u.name}　${loadTotalPoints(u.id).toLocaleString()}pt`).join('<br>')}</p>
+                            <button onclick="copyRecords()" style="${btn}">コピーする</button>
+                            <button onclick="saveRecords()" style="${sub}">ファイルに保存する</button>
+                            <p style="${text}">名前が入っています。人に送らないでください。書き出しても、ここのポイントは減りません。</p>
+                        </div>` : ''}
+                        <div style="${card}">
+                            <h2 style="font-size:1.1rem;font-weight:900;">${users.length ? '② ' : ''}新しいページで：読みこむ</h2>
+                            <label for="move-text" style="${text}">コピーしたものを、ここにはりつけます</label>
+                            <textarea id="move-text" rows="3" style="width:100%;margin-top:0.4rem;padding:0.6rem;border-radius:0.75rem;color:#1e1b4b;background:white;font-size:0.9rem;"></textarea>
+                            <button onclick="readRecords(document.getElementById('move-text').value)" style="${btn}">読みこむ</button>
+                            <button onclick="document.getElementById('move-file').click()" style="${sub}">ファイルをえらぶ</button>
+                            <input id="move-file" type="file" accept=".json,application/json" style="display:none;">
+                        </div>
+                        <p id="move-message" role="status" style="max-width:420px;min-height:1.7rem;font-weight:700;color:#fde68a;line-height:1.7;"></p>
+                        <button onclick="renderProfileSelect()" style="${sub}max-width:420px;">もどる</button>
+                    </div>
+                </div>
+            `;
+            document.getElementById('move-file').addEventListener('change', async e => {
+                const file = e.target.files[0];
+                e.target.value = '';
+                if (file) window.readRecords(await file.text());
+            });
+        }
+        const moveMessage = (msg) => { const el = document.getElementById('move-message'); if (el) { el.textContent = msg; el.scrollIntoView({ block: 'nearest' }); } };
+
+        window.copyRecords = async () => {
+            const text = await exportRecords();
+            try {
+                await navigator.clipboard.writeText(text);
+                moveMessage('コピーしました。新しいページをひらいて、はりつけてください。');
+            } catch (e) {
+                moveMessage('コピーできませんでした。「ファイルに保存する」をつかってください。');
+            }
+        };
+        window.saveRecords = async () => {
+            const url = URL.createObjectURL(new Blob([await exportRecords()], { type: 'application/json' }));
+            const a = document.createElement('a');
+            a.href = url; a.download = 'typing-kiroku.json';
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            moveMessage('「typing-kiroku.json」を保存しました。新しいページで、このファイルをえらんでください。');
+        };
+        window.readRecords = async (text) => {
+            const data = parseRecords(text);
+            if (!data) { moveMessage('読みこめませんでした。書き出したものを、ぜんぶはりつけてください。きろくは変わっていません。'); return; }
+            const list = data.users.map(u => `${u.name}　${u.points.toLocaleString()}pt`).join('\n');
+            if (!confirm(`このきろくを読みこみますか？\n\n${list}`)) return;
+            const { added, skipped } = await importRecords(data);
+            await renderMove();
+            moveMessage([
+                added.length ? `${added.join('、')} をうつしました。` : '',
+                skipped.length ? `${skipped.join('、')} は、もうここにいるので、そのままにしました。` : ''
+            ].join(' '));
+        };
 
         const app = document.getElementById('app');
         const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
