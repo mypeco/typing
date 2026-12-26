@@ -148,8 +148,11 @@
             "base_stages": {
                 label: "きほんステージ",
                 subjects: {
+                    // romaji: ローマ字ガイドの つづり（書かなければ ヘボン式を出し、訓令式でも打てる）
+                    //   'kunrei' … 訓令式を出す。'hepburn-only' … ヘボン式だけで打つ
                     "gojuon": {
                         label: "五十音",
+                        romaji: "kunrei",
                         categories: {
                             "go_a":  { label: "あ行×10", color: "bg-sky-400",  noShuffle: true, study: false, words: Array.from({length:10}, ()=>"あいうえお") },
                             "go_ka": { label: "か行×10", color: "bg-sky-400",  noShuffle: true, study: false, words: Array.from({length:10}, ()=>"かきくけこ") },
@@ -167,12 +170,24 @@
                     },
                     "boin": {
                         label: "母音くくり",
+                        romaji: "kunrei",
                         categories: {
                             "bo_a": { label: "あ段×5", desc: "たてによむと「あ・か・さ・た・な・は・ま・や・ら・わ」！", color: "bg-pink-400", noShuffle: true, study: false, words: Array.from({length:5}, ()=>"あかさたなはまやらわ") },
                             "bo_i": { label: "い段×5", desc: "たてによむと「い・き・し・ち・に・ひ・み・い・り・い」！", color: "bg-pink-400", noShuffle: true, study: false, words: Array.from({length:5}, ()=>"いきしちにひみいりい") },
                             "bo_u": { label: "う段×5", desc: "たてによむと「う・く・す・つ・ぬ・ふ・む・ゆ・る・う」！", color: "bg-pink-400", noShuffle: true, study: false, words: Array.from({length:5}, ()=>"うくすつぬふむゆるう") },
                             "bo_e": { label: "え段×5", desc: "たてによむと「え・け・せ・て・ね・へ・め・え・れ・え」！", color: "bg-pink-400", noShuffle: true, study: false, words: Array.from({length:5}, ()=>"えけせてねへめえれえ") },
                             "bo_o": { label: "お段×5", desc: "たてによむと「お・こ・そ・と・の・ほ・も・よ・ろ・を」！", color: "bg-pink-400", noShuffle: true, study: false, words: Array.from({length:5}, ()=>"おこそとのほもよろを") }
+                        }
+                    },
+                    // ヘボン式で つづりが かわる かなだけを 練習する
+                    "hepburn": {
+                        label: "ヘボン式",
+                        romaji: "hepburn-only",
+                        categories: {
+                            "hb_kana": { label: "① しちつふじ", desc: "べつの うちかたを おぼえよう！\nし SHI ／ ち CHI ／ つ TSU\nふ FU ／ じ JI", color: "bg-emerald-600", noShuffle: true, study: false, words: ["し","ち","つ","ふ","じ","し","ち","つ","ふ","じ"] },
+                            "hb_gyou": { label: "② 行で うつ", desc: "さ行・た行・は行・ざ行を ヘボン式で うとう！\nかわるのは し・ち・つ・ふ・じ だけだよ。", color: "bg-emerald-600", noShuffle: true, study: false, words: ["さしすせそ","たちつてと","はひふへほ","ざじずぜぞ","さしすせそ","たちつてと","はひふへほ","ざじずぜぞ"] },
+                            "hb_youon": { label: "③ しゃ・ちゃ・じゃ", desc: "しゃ SHA ／ しゅ SHU ／ しょ SHO\nちゃ CHA ／ ちゅ CHU ／ ちょ CHO\nじゃ JA ／ じゅ JU ／ じょ JO", color: "bg-emerald-600", noShuffle: true, study: false, words: ["しゃしゅしょ","ちゃちゅちょ","じゃじゅじょ","しゃしゅしょ","ちゃちゅちょ","じゃじゅじょ","しゃしゅしょ","ちゃちゅちょ","じゃじゅじょ"] },
+                            "hb_words": { label: "④ ことば", desc: "ヘボン式で ことばを うとう！", color: "bg-emerald-600", study: false, words: ["すし","つち","ちず","つき","ふね","ふじさん","しゃしん","おちゃ","じてんしゃ","しゅくだい"] }
                         }
                     },
                     "words": {
@@ -371,7 +386,7 @@
                 for (const sId in grade.subjects) {
                     const subject = grade.subjects[sId];
                     for (const cId in subject.categories) {
-                        FLAT_LEVEL_DATA[cId] = subject.categories[cId];
+                        FLAT_LEVEL_DATA[cId] = { romaji: subject.romaji, ...subject.categories[cId] };
                     }
                 }
 
@@ -404,52 +419,81 @@
         }
 
         // --- 2. ローマ字変換ロジック ---
+        // 1つのかなに 何とおりも書く。先頭が ガイドに出るつづり（ヘボン式）。ほかは 必ず後ろに足す。
+        // ぢ・づ・を は、ヘボン式の ji・zu・o だと じ・ず・お に なってしまうので、打って出るつづりにする。
+        // 正本は gakushu-ui-kit の typing/typing-input.js。直すときは kit も直す。
         const ROMAJI_MAP = {
             'あ':['a'],'い':['i'],'う':['u'],'え':['e'],'お':['o'],
             'か':['ka'],'き':['ki'],'く':['ku'],'け':['ke'],'こ':['ko'],
-            'さ':['sa'],'し':['si','shi','ci'],'す':['su'],'せ':['se'],'そ':['so'],
-            'た':['ta'],'ち':['ti','chi'],'つ':['tu','tsu'],'て':['te'],'と':['to'],
+            'さ':['sa'],'し':['shi','si','ci'],'す':['su'],'せ':['se'],'そ':['so'],
+            'た':['ta'],'ち':['chi','ti'],'つ':['tsu','tu'],'て':['te'],'と':['to'],
             'な':['na'],'に':['ni'],'ぬ':['nu'],'ね':['ne'],'の':['no'],
-            'は':['ha'],'ひ':['hi'],'ふ':['hu','fu'],'へ':['he'],'ほ':['ho'],
+            'は':['ha'],'ひ':['hi'],'ふ':['fu','hu'],'へ':['he'],'ほ':['ho'],
             'ま':['ma'],'み':['mi'],'む':['mu'],'め':['me'],'も':['mo'],
             'や':['ya'],'ゆ':['yu'],'よ':['yo'],
             'ら':['ra'],'り':['ri'],'る':['ru'],'れ':['re'],'ろ':['ro'],
             'わ':['wa'],'を':['wo'],
             'が':['ga'],'ぎ':['gi'],'ぐ':['gu'],'げ':['ge'],'ご':['go'],
-            'ざ':['za'],'じ':['zi','ji'],'ず':['zu'],'ぜ':['ze'],'ぞ':['zo'],
+            'ざ':['za'],'じ':['ji','zi'],'ず':['zu'],'ぜ':['ze'],'ぞ':['zo'],
             'だ':['da'],'ぢ':['di','ji'],'づ':['du','zu'],'で':['de'],'ど':['do'],
             'ば':['ba'],'び':['bi'],'ぶ':['bu'],'べ':['be'],'ぼ':['bo'],
             'ぱ':['pa'],'ぴ':['pi'],'ぷ':['pu'],'ぺ':['pe'],'ぽ':['po'],
             'きゃ':['kya'],'きゅ':['kyu'],'きょ':['kyo'],
-            'しゃ':['sya','sha'],'しゅ':['syu','shu'],'しょ':['syo','sho'],
-            'ちゃ':['tya','cha'],'ちゅ':['tyu','chu'],'ちょ':['tyo','cho'],
+            'しゃ':['sha','sya'],'しゅ':['shu','syu'],'しょ':['sho','syo'],
+            'ちゃ':['cha','tya','cya'],'ちゅ':['chu','tyu','cyu'],'ちょ':['cho','tyo','cyo'],
             'にゃ':['nya'],'にゅ':['nyu'],'にょ':['nyo'],
             'ひゃ':['hya'],'ひゅ':['hyu'],'ひょ':['hyo'],
             'みゃ':['mya'],'みゅ':['myu'],'みょ':['myo'],
             'りゃ':['rya'],'りゅ':['ryu'],'りょ':['ryo'],
             'ぎゃ':['gya'],'ぎゅ':['gyu'],'ぎょ':['gyo'],
-            'じゃ':['zya','ja'],'じゅ':['zyu','ju'],'じょ':['zyo','jo'],
+            'じゃ':['ja','zya','jya'],'じゅ':['ju','zyu','jyu'],'じょ':['jo','zyo','jyo'],
+            'ぢゃ':['dya'],'ぢゅ':['dyu'],'ぢょ':['dyo'],
             'びゃ':['bya'],'びゅ':['byu'],'びょ':['byo'],
             'ぴゃ':['pya'],'ぴゅ':['pyu'],'ぴょ':['pyo'],
+            'ふぁ':['fa'],'ふぃ':['fi'],'ふぇ':['fe'],'ふぉ':['fo'],
+            'てぃ':['thi'],'でぃ':['dhi'],'でゅ':['dhu'],
+            'しぇ':['she','sye'],'じぇ':['je','zye','jye'],'ちぇ':['che','tye','cye'],
+            'うぃ':['wi'],'うぇ':['we'],'ゔ':['vu'],
+            'ぁ':['xa','la'],'ぃ':['xi','li'],'ぅ':['xu','lu'],'ぇ':['xe','le'],'ぉ':['xo','lo'],
+            'ゃ':['xya','lya'],'ゅ':['xyu','lyu'],'ょ':['xyo','lyo'],
             'ー':['-']
         };
+        // 訓令式のつづり（ヘボン式と ちがうかなだけ）
+        const KUNREI = {
+            'し':'si','ち':'ti','つ':'tu','ふ':'hu','じ':'zi',
+            'しゃ':'sya','しゅ':'syu','しょ':'syo','ちゃ':'tya','ちゅ':'tyu','ちょ':'tyo',
+            'じゃ':'zya','じゅ':'zyu','じょ':'zyo','しぇ':'sye','ちぇ':'tye','じぇ':'zye'
+        };
+        function spellings(kana, style) {
+            const list = ROMAJI_MAP[kana], first = KUNREI[kana];
+            if (!first) return list;
+            if (style === 'hepburn-only') return [list[0]];
+            if (style === 'kunrei') return [first, ...list.filter(r => r !== first)];
+            return list;
+        }
 
-        function getValidRomajis(kana) {
+        function getValidRomajis(kana, style) {
             if (!kana || kana.length === 0) return [""];
             let res = [];
             if (kana.length >= 2) {
                 const two = kana.substring(0, 2);
                 if (ROMAJI_MAP[two]) {
-                    const suffixes = getValidRomajis(kana.substring(2));
-                    for (const r of ROMAJI_MAP[two]) {
+                    const suffixes = getValidRomajis(kana.substring(2), style);
+                    for (const r of spellings(two, style)) {
                         for (const s of suffixes) res.push(r + s);
+                    }
+                    // ふぁ などは、ふ と ぁ に分けて打ってもよい（fuxa）
+                    if (/[ぁぃぅぇぉ]/.test(two[1])) {
+                        for (const r of spellings(two[0], style)) {
+                            for (const s of getValidRomajis(kana.substring(1), style)) res.push(r + s);
+                        }
                     }
                     return res;
                 }
             }
             const one = kana[0];
             if (one === 'ん') {
-                const suffixes = getValidRomajis(kana.substring(1));
+                const suffixes = getValidRomajis(kana.substring(1), style);
                 const requiresNN = kana.length > 1 && /^[あいうえおやゆよなにぬねの]/.test(kana[1]);
                 for (const s of suffixes) {
                     if (requiresNN) { res.push('nn' + s); } else { res.push('n' + s); res.push('nn' + s); }
@@ -457,21 +501,22 @@
                 return res;
             }
             if (one === 'っ') {
-                const suffixes = getValidRomajis(kana.substring(1));
+                const suffixes = getValidRomajis(kana.substring(1), style);
                 for (const s of suffixes) {
                     if (s.length > 0 && /^[a-z]/.test(s[0]) && !/^[aiueo]/.test(s[0])) { res.push(s[0] + s); }
+                    if (s.startsWith('ch')) res.push('t' + s);   // っち は tchi でも打てる
                     res.push('xtu' + s); res.push('ltu' + s);
                 }
                 return res;
             }
             if (ROMAJI_MAP[one]) {
-                const suffixes = getValidRomajis(kana.substring(1));
-                for (const r of ROMAJI_MAP[one]) {
+                const suffixes = getValidRomajis(kana.substring(1), style);
+                for (const r of spellings(one, style)) {
                     for (const s of suffixes) res.push(r + s);
                 }
                 return res;
             }
-            const suffixes = getValidRomajis(kana.substring(1));
+            const suffixes = getValidRomajis(kana.substring(1), style);
             for (const s of suffixes) { res.push(one + s); }
             return res;
         }
@@ -896,7 +941,7 @@
 
         const CATEGORY_EMOJI = {
             go_a:'あ', go_ka:'か', go_sa:'さ', go_ta:'た', go_na:'な', go_ha:'は', go_ma:'ま', go_ya:'や', go_ra:'ら', go_wa:'わ',
-            gojuon_all:'📖', youon:'🎵', bo_a:'🅐', bo_i:'🅘', bo_u:'🅤', bo_e:'🅔', bo_o:'🅞',
+            gojuon_all:'📖', youon:'🎵', bo_a:'🅐', bo_i:'🅘', bo_u:'🅤', bo_e:'🅔', bo_o:'🅞', hb_kana:'🔤', hb_gyou:'📏', hb_youon:'🎵', hb_words:'🍣',
             '2a':'あ', '2i':'い', '2u':'う', '2e':'え', '2o':'お', school:'🏫',
             soc4_all:'🗾', sci_star:'⭐', map_all:'🗺️', math_shape:'📐', kokugo_idiom:'💬',
             his_jomon:'🏺', his_kofun:'⛩️', his_nara:'🗿', his_heian:'🎎',
@@ -906,7 +951,7 @@
         const SUBJECT_EMOJI = {
             kok: '💬 国語', mat: '📐 算数', sci: '⭐ 理科', soc: '🗺️ 社会', eng: '🚀 英語',
             his: '📜 歴史',
-            gojuon: '📖 五十音', boin: '🅤 母音', words: '🏫 きほん'
+            gojuon: '📖 五十音', boin: '🅤 母音', hepburn: '🔤 ヘボン式', words: '🏫 きほん'
         };
 
         // カード生成用の共通コンポーネントヘルパー
@@ -975,7 +1020,7 @@
                                 <button onclick="viewBaseStages()" class="card-btn p-5 rounded-xl text-center text-white border border-white/10 bg-gradient-to-br from-blue-500 to-indigo-600 shadow-md">
                                     <div class="text-2xl mb-1">📖</div>
                                     <div class="text-sm font-black">きほんを ひらく</div>
-                                    <div class="text-[0.65rem] opacity-70 mt-1">五十音・母音・ことば</div>
+                                    <div class="text-[0.65rem] opacity-70 mt-1">五十音・母音・ヘボン式・ことば</div>
                                 </button>
                             </div>
                         </div>
@@ -1312,7 +1357,7 @@
             const rubyText = typeof targetData === 'string' ? targetData : targetData.ruby;
             const displayLabel = targetData.kanji || rubyText;
             
-            const validRomajis = getValidRomajis(rubyText).map(r => r.toUpperCase());
+            const validRomajis = getValidRomajis(rubyText, FLAT_LEVEL_DATA[state.currentLevel]?.romaji).map(r => r.toUpperCase());
             const displayRomaji = validRomajis[0];
 
             // 文章問題（study）は1文まるごとを載せるので、単語のときとは別のレイアウトにする
