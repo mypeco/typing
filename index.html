@@ -129,11 +129,6 @@
 
     <script>
         // =====================================================
-        // スプレッドシート連携（GAS）の設定
-        // =====================================================
-        const GAS_URL = "https://script.google.com/macros/s/AKfycbym5DEhUa636wkylbL8fEdxI2T_XBeDUUk6hS4DfndiER4WESmAabfyyIyYMfU6r6I/exec";
-
-        // =====================================================
         // 文章＋穴あき問題を書くためのヘルパー
         //   q('文の中の＿に答えが入ります。', '漢字の答え', 'よみ')
         //   ・＿      … 穴あき（1文に1つだけ入れる）
@@ -363,65 +358,6 @@
         
         // 教科軸、学年軸の仕分け用グローバルバッファ
         let SUBJECT_MAP = {}; // 教科ID -> { label: 教科名, grades: { 学年ID -> { label: 学年名, categories: {...} } } }
-
-        // 打てる言葉か。よみが空・漢字のままだと、なにを打っても たおせず かならず負けてしまう
-        function isTypable(word) {
-            const yomi = typeof word === 'string' ? word : (word && word.ruby);
-            return !!yomi && getValidRomajis(yomi).some(r => /^[a-z-]+$/.test(r));
-        }
-        // 打てない言葉を外す。のこりが0の単元・教科・学年は メニューに出さない。
-        // スプレッドシートに ひらがなの「よみ」を入れれば、また出てくる
-        function keepTypable(sheetData) {
-            for (const gId in sheetData) {
-                const subjects = sheetData[gId].subjects || {};
-                for (const sId in subjects) {
-                    const categories = subjects[sId].categories || {};
-                    for (const cId in categories) {
-                        categories[cId].words = (categories[cId].words || []).filter(isTypable);
-                        if (categories[cId].words.length === 0) delete categories[cId];
-                    }
-                    if (Object.keys(categories).length === 0) delete subjects[sId];
-                }
-                if (Object.keys(subjects).length === 0) delete sheetData[gId];
-            }
-            return sheetData;
-        }
-
-        // スプレッドシートからデータを取得する関数
-        async function fetchSpreadsheetData() {
-            if (!GAS_URL || GAS_URL.includes("ここにコピーした")) {
-                rebuildIndexes();
-                return;
-            }
-            try {
-                const response = await fetch(GAS_URL);
-                const sheetData = keepTypable(await response.json());
-
-                // スプレッドシートのデータをMASTER_DATAにマージ
-                // 学年ごと丸ごと差し替えると、アプリに埋め込んである単元が消えてしまうので、
-                // 単元（カテゴリ）単位で重ねる。同じIDならスプレッドシート側を優先。
-                for (const gId in sheetData) {
-                    const src = sheetData[gId];
-                    if (!MASTER_DATA[gId]) { MASTER_DATA[gId] = src; continue; }
-                    const dst = MASTER_DATA[gId];
-                    if (src.label) dst.label = src.label;
-                    dst.subjects = dst.subjects || {};
-                    for (const sId in (src.subjects || {})) {
-                        const srcSub = src.subjects[sId];
-                        if (!dst.subjects[sId]) { dst.subjects[sId] = srcSub; continue; }
-                        if (srcSub.label) dst.subjects[sId].label = srcSub.label;
-                        dst.subjects[sId].categories = Object.assign(
-                            dst.subjects[sId].categories || {},
-                            srcSub.categories || {}
-                        );
-                    }
-                }
-                rebuildIndexes();
-            } catch (error) {
-                console.error("データの取得に失敗しました。ローカルデータで起動します:", error);
-                rebuildIndexes();
-            }
-        }
 
         // データの再集計・インデックス作成ロジック（学年軸・教科軸のピボット処理）
         function rebuildIndexes() {
@@ -690,14 +626,7 @@
                 const u = await db.users.get(userId);
                 if (!u) return;
                 currentUser = u;
-                
-                app.innerHTML = `
-                    <div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(135deg,#0f0c29,#1a1a4e,#24243e);color:white;">
-                        <div class="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-purple-500 mb-4"></div>
-                        <p class="font-bold text-lg text-purple-300">データを読み込んでいるよ。ちょっとまってね...</p>
-                    </div>
-                `;
-                await fetchSpreadsheetData();
+                rebuildIndexes();
                 renderHome();
             };
 
